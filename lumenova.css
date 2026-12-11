@@ -77,6 +77,8 @@ header{position:fixed;inset:0 0 auto 0;z-index:7;background:linear-gradient(var(
 .wave{display:flex;align-items:center;gap:2px;height:14px;margin-left:-4px}
 .wave i{width:2px;height:14px;border-radius:1px;background:currentColor;transform:scaleY(.14);transform-origin:50% 50%;transition:transform .4s ease}
 .sound.on .wave i{transition:transform .08s linear}
+/* waiting for the first tap (phones, blocked autoplay): the wave lies flat and dim, so it never looks like it is playing */
+.sound.wait .wave i{transform:scaleY(.14)!important;opacity:.45}
 
 /* chapters: one fixed sheet each, faded in and out by the scroll */
 .ch{position:absolute;inset:0;padding:112px var(--pad) 96px;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) minmax(180px,.5fr);grid-template-rows:1fr auto;gap:24px 4vw;opacity:0;visibility:hidden;will-change:opacity,transform}

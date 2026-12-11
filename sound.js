@@ -22,6 +22,8 @@ export function sound(btn) {
   // the audio graph is made inside the click itself (Safari only lets a page start sound from a gesture)
   function graph() {
     if (ctx) return;
+    // iPhone: Web Audio is muted by the ring/silent switch unless the page asks for the "playback" session (Safari 17+)
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
     ctx = new (window.AudioContext || window.webkitAudioContext)();
     gain = ctx.createGain(); gain.gain.value = 0;
     an = ctx.createAnalyser(); an.fftSize = 512; an.smoothingTimeConstant = 0.82;
@@ -79,19 +81,38 @@ export function sound(btn) {
     gain.gain.cancelScheduledValues(now); gain.gain.setValueAtTime(gain.gain.value, now);
     // (no await: where the browser is still waiting for a gesture the context's clock stands still, so the fade plays once it runs)
     if (on) { ctx.resume(); gain.gain.linearRampToValueAtTime(VOLUME, now + FADE_IN); }
-    else { gain.gain.linearRampToValueAtTime(0, now + FADE_OUT); stopT = setTimeout(() => { if (!on) ctx.suspend(); }, FADE_OUT * 1000 + 80); }   // asleep while off
+    else { gain.gain.linearRampToValueAtTime(0, now + FADE_OUT); stopT = setTimeout(() => { if (!on) { ctx.suspend(); hold(false); } }, FADE_OUT * 1000 + 80); }   // asleep while off
   }
 
+  // Older iPhones (before Safari 17) only lift the silent switch for a playing media element: a silent looping <audio>
+  // started inside a gesture moves the whole page to the playback session, Web Audio included. Paused while off.
+  let keep = null;
+  function hold(play) {
+    if (navigator.audioSession || !/iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent) || !('ontouchend' in document)) return;
+    if (!keep) {
+      const n = 4410, b = new ArrayBuffer(44 + n), v = new DataView(b), w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+      w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+      v.setUint32(24, 44100, true); v.setUint32(28, 44100, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); w(36, 'data'); v.setUint32(40, n, true);
+      for (let i = 0; i < n; i++) v.setUint8(44 + i, 128);   // 8-bit silence (0.1 s)
+      keep = new Audio(URL.createObjectURL(new Blob([b], { type: 'audio/wav' }))); keep.loop = true; keep.setAttribute('playsinline', '');
+    }
+    if (play) keep.play().catch(() => {}); else keep.pause();
+  }
   btn.addEventListener('click', () => {
     if (unlocked) { unlocked = false; return; }   // this click only woke the sound the toggle already showed as on
     const next = !on; try { if (next) localStorage.removeItem(KEY); else localStorage.setItem(KEY, 'off'); } catch (e) {}
+    hold(next);
     set(next);
   });
-  // the first gesture anywhere wakes a context the browser held back
-  const GESTURES = ['pointerdown', 'keydown', 'touchend'];
-  function wake() {
+  // the first gesture anywhere wakes a context the browser held back. Phones count a tap's end (touchend / pointerup),
+  // not its start, and never a swipe: a visitor who only scrolls starts the sound with their first tap.
+  const GESTURES = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'];
+  function wake(e) {
     if (!ctx || ctx.state === 'running') return quit();
-    if (on) { unlocked = true; setTimeout(() => (unlocked = false), 600); ctx.resume(); }
+    if (!on) return;
+    if (e && e.type === 'pointerdown' && e.pointerType !== 'mouse') return;   // a touch start is no gesture yet: wait for its end
+    unlocked = true; setTimeout(() => (unlocked = false), 600);
+    hold(true); ctx.resume();
   }
   function quit() { GESTURES.forEach((g) => window.removeEventListener(g, wake, true)); }
   function autostart() {
