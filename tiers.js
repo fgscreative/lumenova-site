@@ -9,6 +9,7 @@
 //   3 Low      fewer pixels: at most 1.5× and 1.6 MP (Geode's pixel budget)
 //   4 Lean     1.25×, 1.2 MP, 65 % of the grains
 //   5 Minimal  1×, 0.8 MP, 40 % of the grains: a software adapter starts here, and any tier lands here below ~8 fps
+// Phones and tablets start at 2 Medium (11 Dec): grain shadows off. Their pixels are already capped by the engine's Light preset.
 //
 // How a device finds its tier: real frames only, and only while someone scrolls or moves the pointer (at rest the page
 // runs at 30 fps on purpose, speed.js). Windows of ~1.5 s; a window with a long frame (shader compile, tab switch) is
@@ -25,7 +26,7 @@ export const RUNGS = [
   { name: 'Lean', shadows: 0, ratio: 1.25, mp: 1.2, density: 0.65 },
   { name: 'Minimal', shadows: 0, ratio: 1, mp: 0.8, density: 0.4 },
 ];
-const KEY = 'lumenova-tier', DAYS = 14, HERO = 0.075;
+const KEY = 'lumenova-tier', DAYS = 14, HERO = 0.075, PHONE = 2;
 export const rungOf = (s) => { const i = RUNGS.findIndex((r) => r.name.toLowerCase() === String(s || '').toLowerCase()); return i >= 0 ? i : /^\d$/.test(s) ? Math.min(5, +s) : -1; };
 
 export function tiers(gd, { forced = -1, software = false } = {}) {
@@ -34,7 +35,10 @@ export function tiers(gd, { forced = -1, software = false } = {}) {
   const base = { maxRatio: st.maxRatio, maxMP: st.maxMP, density: st.density ?? 1, shadowEvery: st.shadowEvery || 1, shadowShare: st.shadowShare ?? 1 };
   st.adaptive = 0;   // the engine's own pixel controller would change resolution mid-scroll; this one decides instead
   const saved = (() => { try { const s = JSON.parse(localStorage.getItem(KEY)); return s && Date.now() - s.at < DAYS * 864e5 ? s.rung : -1; } catch (e) { return -1; } })();
-  let rung = forced >= 0 ? forced : software ? 5 : saved >= 0 ? saved : 0;
+  // phones and tablets (touch, no hover) start at Medium (Felipe 11 Dec: the live page worked his phone hard); they still
+  // climb if their frames are quick, and a remembered tier wins
+  const phone = matchMedia('(pointer: coarse) and (hover: none)').matches;
+  let rung = forced >= 0 ? forced : software ? 5 : saved >= 0 ? saved : phone ? PHONE : 0;
   let pending = -1, applied = null, lastDir = 0, turns = 0, frozen = forced >= 0;
   const tooSlow = new Set();
   let win = [], slow = 0, quick = 0, best = 1 / 60, lastP = -1, lastMove = 0, t0 = performance.now(), lastT = 0;
@@ -42,7 +46,7 @@ export function tiers(gd, { forced = -1, software = false } = {}) {
   // what the live engine settings should be for a rung at this point of the page
   function want(r, p) {
     const R = RUNGS[r], hero = p < HERO;
-    const px = hero ? RUNGS[Math.min(r, 2)] : R;   // the hero keeps its pixels
+    const px = hero && !phone ? RUNGS[Math.min(r, 2)] : R;   // the hero keeps its pixels (not on phones: 1.5× is sharp there)
     return {
       shadows: R.shadows, shadowEvery: R.shadowEvery || base.shadowEvery, shadowShare: R.shadowShare ?? base.shadowShare,
       maxRatio: Math.min(base.maxRatio, px.ratio || 9), maxMP: Math.min(base.maxMP, px.mp || 99), density: Math.min(base.density, R.density || 1),
