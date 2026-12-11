@@ -94,7 +94,7 @@ h2{font-size:var(--step-4);line-height:.94;letter-spacing:-.047em;font-weight:34
 .ch h2,.ch .word{transform:translate3d(calc((var(--k,.5) - .5) * -3.2vw),0,0);will-change:transform}
 .ch .body,.ch .close,.ch .desc,.ch .line{transform:translate3d(0,calc((var(--k,.5) - .5) * -2.6vh),0)}
 .ch .label{letter-spacing:calc(.14em + var(--k,.5) * .06em)}
-.body{margin:28px 0 0;font-size:var(--step-0);line-height:1.55;color:var(--fg);opacity:.78;max-width:27em;text-wrap:pretty}
+.body{margin:28px 0 0;background:none;font-size:var(--step-0);line-height:1.55;color:var(--fg);opacity:.78;max-width:27em;text-wrap:pretty}
 .close{margin:18px 0 0;font-size:var(--step-0);opacity:.95}
 .m{border-top:1px solid var(--rule);padding-top:10px;font:400 12px/1.5 var(--mono);letter-spacing:.06em;color:var(--mut)}
 .m b{display:block;font:300 var(--step-1)/1.15 var(--sans);letter-spacing:-.01em;color:var(--fg);margin-top:4px}
