@@ -9,6 +9,7 @@ import { unicornBg } from './unicorn-bg.js';
 import { pulses } from './pulse.js';
 import { sound } from './sound.js';
 import { tuneConfig, ambient, panel, SPEED } from './speed.js';   // 30 fps at rest + the speed panel, see speed.js
+import { qualitySwitch } from './quality.js';   // the visitor's Quality dropdown in the header (desktop), see quality.js
 import { tiers, RUNGS, rungOf } from './tiers.js';
 import { runner } from './runner.js';
 import { at, PUBLIC } from './base.js';   // file addresses relative to this folder (the Webflow page loads it from the file host)   // the pink clump running down the cord, one pass per station (engine 0.39)   // quality tiers: Max by default, cut only where frames drop
@@ -71,6 +72,7 @@ const pulse = tryLayer('pulse', () => pulses());
 const amb = engineOk ? tryLayer('ambient', () => ambient(gd)) : null;   // speed copy: 30 fps while only the orbit loop runs
 const tier = engineOk ? tryLayer('tiers', () => tiers(gd, { forced: rungOf(SPEED.tier), software: !!(window.__speed && window.__speed.software) })) : null;
 if (engineOk && !PUBLIC) tryLayer('speed panel', () => panel(gd, tier, RUNGS, rungOf));   // the switches, bottom left
+if (engineOk && tier) tryLayer('quality switch', () => qualitySwitch(tier, SPEED, RUNGS, rungOf));   // Auto + each tier, header (desktop)
 const pin = stage.querySelector('.gd-pin') || stage;
 
 // ── scroll helpers ──
@@ -192,7 +194,8 @@ function frame(now) {
   if (tier) tier.tick(p, !!(window.__speed && window.__speed.idle));
   if (tune) tune.tick(p);
   themeAt(lightAt(p));
-  if (ubg && mo) { const want = (mo.state.global.bg || 0) > 0.5; if (want !== frame.ubg) { frame.ubg = want; ubg.set(want); document.documentElement.classList.toggle('ubg', want); } ubg.fade(1 - lightAt(p)); }
+  // the Unicorn backdrop is a second WebGL scene: off on Lean and Minimal (PERFORMANCE.md v2.12: backdrops follow the profile)
+  if (ubg && mo) { const want = (mo.state.global.bg || 0) > 0.5 && !(tier && tier.rung >= 4); if (want !== frame.ubg) { frame.ubg = want; ubg.set(want); document.documentElement.classList.toggle('ubg', want); } ubg.fade(1 - lightAt(p)); }
   holdAt(p, dt);
   if (!document.hidden) {
     // the camera's orbit loop never stops: ask the engine for a frame even when nothing scrolls

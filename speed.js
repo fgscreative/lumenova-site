@@ -15,6 +15,14 @@ export const SPEED = {
 };
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(SPEED)); } catch (e) { /* private mode */ } };
 
+// the one way to change the quality choice ('auto' or a tier name): the header switcher (quality.js) and the panel both
+// call it, it is remembered (localStorage lumenova-speed) and the other control hears about it (event lumenova-tier)
+export function setTier(tier, value, rungOf) {
+  SPEED.tier = rungOf(value) >= 0 ? String(value).toLowerCase() : 'auto'; store();
+  if (tier) tier.force(rungOf(SPEED.tier));
+  dispatchEvent(new CustomEvent('lumenova-tier', { detail: SPEED.tier }));
+}
+
 // what kind of GPU this is, from the adapter the browser offers (no extra permission, no names beyond the defaults)
 export async function gpuKind() {
   try {
@@ -84,7 +92,8 @@ export function panel(gd, tier, RUNGS, rungOf) {
   });
   const sel = box.querySelector('select');
   sel.value = rungOf(SPEED.tier) >= 0 ? RUNGS[rungOf(SPEED.tier)].name.toLowerCase() : 'auto';
-  sel.addEventListener('change', () => { SPEED.tier = sel.value; store(); if (tier) tier.force(rungOf(sel.value)); });
+  sel.addEventListener('change', () => setTier(tier, sel.value, rungOf));
+  addEventListener('lumenova-tier', (e) => { sel.value = e.detail; });
   if (SPEED.monitor && gd.perf && gd.perf.showHud) gd.perf.showHud(true);
   // the tier in use now, beside the picker
   setInterval(() => { if (tier) now.textContent = sel.value === 'auto' ? `now ${tier.name}` : ''; }, 500);

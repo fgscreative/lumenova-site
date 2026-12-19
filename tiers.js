@@ -17,7 +17,14 @@
 // (97 %) → one step up, never back to a step that was already too slow; after 4 changes of direction it stops.
 // A change waits until the scroll has rested 0.4 s (a resolution change rebuilds the render targets: never mid-scroll).
 // The hero (station 00) keeps Medium's pixels at least, so the first impression stays sharp. The tier is remembered
-// for 14 days (localStorage lumenova-tier) and can be forced: ?tier=max|high|medium|low|lean|minimal, or the panel.
+// for 14 days (localStorage lumenova-tier) and can be forced: ?tier=max|high|medium|low|lean|minimal, the header's
+// Quality switcher (quality.js, desktop) or the panel.
+// A forced (manual) tier is applied exactly as picked (Felipe 19 Dec: the visitor's choice wins, even if it lags): no
+// measuring, no software or phone start, no hero pixel floor. Back to Auto resumes from the tier Auto had chosen.
+// Did the step help? (engine governor v2, PERFORMANCE.md v2.12 section 4; Felipe 19 Dec): after Auto steps from Medium to
+// Low (pixels only), the next window must be at least 10 % quicker. If not, the cost is not pixels (grains are bound by
+// geometry, section 2): Auto goes straight on to Lean and from then on keeps Medium's pixels on Lean and Minimal, so the
+// picture is not blurred for nothing. Remembered with the tier.
 export const RUNGS = [
   { name: 'Max', shadows: 1, shadowEvery: 1, shadowShare: 1 },
   { name: 'High', shadows: 1, shadowEvery: 2, shadowShare: 0.5 },
@@ -34,19 +41,23 @@ export function tiers(gd, { forced = -1, software = false } = {}) {
   if (!st) return { tick() {}, get rung() { return 0; } };
   const base = { maxRatio: st.maxRatio, maxMP: st.maxMP, density: st.density ?? 1, shadowEvery: st.shadowEvery || 1, shadowShare: st.shadowShare ?? 1 };
   st.adaptive = 0;   // the engine's own pixel controller would change resolution mid-scroll; this one decides instead
-  const saved = (() => { try { const s = JSON.parse(localStorage.getItem(KEY)); return s && Date.now() - s.at < DAYS * 864e5 ? s.rung : -1; } catch (e) { return -1; } })();
+  const mem = (() => { try { const s = JSON.parse(localStorage.getItem(KEY)); return s && Date.now() - s.at < DAYS * 864e5 ? s : null; } catch (e) { return null; } })();
+  const saved = mem ? mem.rung : -1;
+  let keepPx = !!(mem && mem.keepPx);   // pixel cuts did not help on this device: Lean and Minimal keep Medium's pixels
   // phones and tablets (touch, no hover) start at Medium (Felipe 11 Dec: the live page worked his phone hard); they still
   // climb if their frames are quick, and a remembered tier wins
   const phone = matchMedia('(pointer: coarse) and (hover: none)').matches;
-  let rung = forced >= 0 ? forced : software ? 5 : saved >= 0 ? saved : phone ? PHONE : 0;
-  let pending = -1, applied = null, lastDir = 0, turns = 0, frozen = forced >= 0;
+  let autoRung = software ? 5 : saved >= 0 ? saved : phone ? PHONE : 0;   // where Auto stands (or would start)
+  let rung = forced >= 0 ? forced : autoRung;
+  let pending = -1, applied = null, lastDir = 0, turns = 0, frozen = forced >= 0, manual = forced >= 0;
   const tooSlow = new Set();
   let win = [], slow = 0, quick = 0, best = 1 / 60, lastP = -1, lastMove = 0, t0 = performance.now(), lastT = 0;
+  let lastFps = 0, check = null;   // check = { to, ref }: the step to judge once it is drawn, and the speed before it
 
   // what the live engine settings should be for a rung at this point of the page
   function want(r, p) {
     const R = RUNGS[r], hero = p < HERO;
-    const px = hero && !phone ? RUNGS[Math.min(r, 2)] : R;   // the hero keeps its pixels (not on phones: 1.5× is sharp there)
+    const px = !manual && (hero && !phone || keepPx && r >= 3) ? RUNGS[Math.min(r, 2)] : R;   // the hero keeps its pixels (not on phones: 1.5× is sharp there; not for a manual pick)
     return {
       shadows: R.shadows, shadowEvery: R.shadowEvery || base.shadowEvery, shadowShare: R.shadowShare ?? base.shadowShare,
       maxRatio: Math.min(base.maxRatio, px.ratio || 9), maxMP: Math.min(base.maxMP, px.mp || 99), density: Math.min(base.density, R.density || 1),
@@ -65,6 +76,7 @@ export function tiers(gd, { forced = -1, software = false } = {}) {
     if (dir > 0) tooSlow.add(rung);   // never come back up to a step that was too slow
     if (lastDir && dir !== lastDir) turns++;
     lastDir = dir; pending = to; win = []; slow = 0; quick = 0;
+    check = dir > 0 && to === 3 && !keepPx && lastFps ? { to, ref: lastFps } : null;
     if (turns >= 4) frozen = true;   // Igloo's guard: it keeps changing its mind, so it stops
   }
   apply(want(rung, 0));
@@ -72,13 +84,20 @@ export function tiers(gd, { forced = -1, software = false } = {}) {
   return {
     get rung() { return rung; },
     get name() { return RUNGS[rung].name; },
-    force(r) { frozen = r >= 0; if (r >= 0) { rung = r; pending = -1; } win = []; apply(want(rung, Math.max(0, lastP))); },
+    get manual() { return manual; },
+    get keepPx() { return keepPx; },
+    // r >= 0: a manual tier, kept as is. r < 0: back to Auto, from the tier Auto had chosen, measuring afresh.
+    force(r) {
+      manual = frozen = r >= 0; pending = -1; win = []; slow = 0; quick = 0;
+      if (manual) rung = r; else { rung = autoRung; lastDir = 0; turns = 0; t0 = performance.now(); }
+      apply(want(rung, Math.max(0, lastP)));
+    },
     tick(p, idle) {
       const now = performance.now(), dt = (now - (lastT || now)) / 1000; lastT = now;
       if (Math.abs(p - lastP) > 1e-5) lastMove = now; lastP = p;
       // a waiting change (or the hero's pixel floor) goes in once the scroll has rested
       const rest = now - lastMove > 400;
-      if (pending >= 0 && rest) { rung = pending; pending = -1; try { localStorage.setItem(KEY, JSON.stringify({ rung, at: Date.now() })); } catch (e) { /* private mode */ } }
+      if (pending >= 0 && rest) { rung = autoRung = pending; pending = -1; try { localStorage.setItem(KEY, JSON.stringify({ rung, at: Date.now(), keepPx })); } catch (e) { /* private mode */ } }
       const w = want(rung, p);
       if (!same(w, applied) && (rest || (w.maxRatio === applied.maxRatio && w.maxMP === applied.maxMP))) apply(w);
       // measuring: only frames drawn while something moves, after a warm-up, in a visible tab
@@ -87,7 +106,12 @@ export function tiers(gd, { forced = -1, software = false } = {}) {
       win.push(dt); if (dt < best) best = Math.max(dt, 1 / 240);
       if (win.length < 90) return;
       const med = [...win].sort((a, b) => a - b)[45], fps = 1 / med, target = Math.min(60, 1 / best);
-      win = [];
+      win = []; lastFps = fps;
+      // the first window after a pixels-only step: did it help?
+      if (check && rung === check.to) {
+        const c = check; check = null;
+        if (fps < c.ref * 1.1) { keepPx = true; if (window.__speed) window.__speed.keepPx = true; return step(4); }
+      }
       if (fps < 8 && rung < 5) return step(5);   // hopeless here: straight to Minimal
       if (fps < target * 0.8) { slow++; quick = 0; } else if (fps >= target * 0.97) { quick++; slow = 0; } else { slow = 0; quick = 0; }
       if (slow >= 2 && rung < 5) step(rung + 1);
